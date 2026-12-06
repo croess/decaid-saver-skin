@@ -1,0 +1,28 @@
+name: keepalive
+
+# GitHub disables scheduled workflows in a public repo after 60 days without activity. The
+# release workflow only creates releases, which may not count. Once a month this commits a
+# timestamp, which does. If it ever stops anyway, saver.reaplugin on the tablet notices that
+# the copy lags the original skin and reports it (event saverSkinBehind).
+on:
+  schedule:
+    - cron: "41 5 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -euo pipefail
+          date -u +%Y-%m-%dT%H:%M:%SZ > .github/keepalive
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .github/keepalive
+          git commit -m "keepalive"
+          git push
