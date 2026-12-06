@@ -4,7 +4,7 @@ import { $ } from "bun";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LOADER, MARKER, patchHtml, patchManifest, patchZip, SKIN_ID } from "./patch";
+import { LOADER, MARKER, patchHtml, patchManifest, patchVersionJs, patchZip, SKIN_ID } from "./patch";
 
 const HTML = "<html><head><title>x</title></head><body></body></html>";
 const MANIFEST = JSON.stringify({ id: "streamline.js", name: "Streamline.js", version: "0.2.37" });
@@ -54,10 +54,16 @@ describe("zip", () => {
   }
 
   test("a good upstream becomes a verified derived skin with the same file count", async () => {
-    const { dir, zip } = await upstream({ "index.html": HTML, "skin-manifest.json": MANIFEST, "src/a.js": "1" });
+    const VJS = "export const APP_VERSION = '0.2.37';\nexport const SKIN_ID = 'streamline.js';\n";
+    const { dir, zip } = await upstream({ "index.html": HTML, "skin-manifest.json": MANIFEST, "src/version.js": VJS });
     const out = join(dir, "out.zip");
     expect((await patchZip(zip, out)).files).toBe(3);
     expect(JSON.parse(await $`unzip -p ${out} skin-manifest.json`.text()).id).toBe(SKIN_ID);
+    expect(await $`unzip -p ${out} src/version.js`.text()).toContain("APP_VERSION = '0.2.37-saver.1'");
+  });
+  test("an upstream without src/version.js is refused", async () => {
+    const { dir, zip } = await upstream({ "index.html": HTML, "skin-manifest.json": MANIFEST });
+    await expect(patchZip(zip, join(dir, "out.zip"))).rejects.toThrow("src/version.js");
   });
   test("an upstream without the anchor produces no zip", async () => {
     const { dir, zip } = await upstream({ "index.html": "<body></body>", "skin-manifest.json": MANIFEST });
@@ -68,5 +74,19 @@ describe("zip", () => {
   test("an upstream without a manifest is refused", async () => {
     const { dir, zip } = await upstream({ "index.html": HTML });
     await expect(patchZip(zip, join(dir, "out.zip"))).rejects.toThrow("no skin-manifest.json");
+  });
+});
+
+describe("version.js", () => {
+  const js = "// note\nexport const APP_VERSION = '0.2.37';\n\nexport const SKIN_ID = 'streamline.js';\n";
+  test("id and version point at the derived skin", () => {
+    const out = patchVersionJs(js, "0.2.37-saver.1");
+    expect(out).toContain("SKIN_ID = 'streamline-saver'");
+    expect(out).toContain("APP_VERSION = '0.2.37-saver.1'");
+    expect(out).toContain("// note");
+  });
+  test("refuses when a line is missing or doubled", () => {
+    expect(() => patchVersionJs("export const APP_VERSION = '1';", "1-saver.1")).toThrow();
+    expect(() => patchVersionJs(js + js, "1-saver.1")).toThrow();
   });
 });

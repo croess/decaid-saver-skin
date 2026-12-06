@@ -1,10 +1,13 @@
 // Patches an upstream Streamline.js release zip into "Streamline + Saver".
 //
-// Two changes, nothing else:
+// Three changes, nothing else:
 //   1. index.html gets ONE loader line before </head>. It waits for the skin's screensaver
 //      element and then loads saver.js from the saver.reaplugin Decaid plugin on the same host.
 //   2. The manifest gets its own id, name and version, so Decaid installs it next to the
 //      bundled original instead of replacing it.
+//   3. src/version.js carries the same id and version. The skin compares its running version
+//      with the on-disk version of SKIN_ID; left at 'streamline.js' it would offer "tap to
+//      reload" whenever Decaid updated the original before our release caught up.
 //
 // Every check that fails throws, and the workflow then publishes nothing: the only failure
 // mode is "no new release". Uses the system zip/unzip (present on macOS and GitHub runners).
@@ -37,6 +40,17 @@ export function patchHtml(html: string): string {
   const count = html.split("</head>").length - 1;
   if (count !== 1) throw new Error(`index.html has ${count} </head> anchors, expected exactly 1`);
   return html.replace("</head>", `${LOADER}\n</head>`);
+}
+
+/** Pure: point the skin's own id and version at the derived skin. Exactly one of each. */
+export function patchVersionJs(js: string, version: string): string {
+  const id = /export const SKIN_ID = '[^']*';/g;
+  const ver = /export const APP_VERSION = '[^']*';/g;
+  const ids = js.match(id)?.length ?? 0;
+  const vers = js.match(ver)?.length ?? 0;
+  if (ids !== 1 || vers !== 1) throw new Error(`version.js: ${ids} SKIN_ID and ${vers} APP_VERSION lines, expected 1 each`);
+  if (!/^[0-9A-Za-z.+-]+$/.test(version)) throw new Error(`bad version ${version}`);
+  return js.replace(id, `export const SKIN_ID = '${SKIN_ID}';`).replace(ver, `export const APP_VERSION = '${version}';`);
 }
 
 /** Pure: the derived manifest. Throws unless upstream has an id and a version. */
@@ -73,13 +87,20 @@ export async function patchZip(input: string, output: string, suffix = "saver.1"
     await Bun.write(index, patchHtml(await index.text()));
 
     let found = 0;
+    let version = "";
     for (const name of MANIFESTS) {
       const f = Bun.file(join(src, name));
       if (!(await f.exists())) continue;
-      await Bun.write(f, `${JSON.stringify(patchManifest(await f.text(), suffix), null, 2)}\n`);
+      const m = patchManifest(await f.text(), suffix);
+      version = String(m.version);
+      await Bun.write(f, `${JSON.stringify(m, null, 2)}\n`);
       found++;
     }
     if (!found) throw new Error("upstream zip has no skin-manifest.json or manifest.json");
+
+    const vjs = Bun.file(join(src, "src/version.js"));
+    if (!(await vjs.exists())) throw new Error("upstream zip has no src/version.js");
+    await Bun.write(vjs, patchVersionJs(await vjs.text(), version));
 
     // Built and verified inside the work folder; only a zip that passed every check is moved out.
     const final = resolve(output);
@@ -96,6 +117,10 @@ export async function patchZip(input: string, output: string, suffix = "saver.1"
       if (!listed.includes(name)) continue;
       const m = JSON.parse(await $`unzip -p ${out} ${name}`.text());
       if (m.id !== SKIN_ID) throw new Error(`patched zip: ${name} id is ${m.id}`);
+    }
+    const v = await $`unzip -p ${out} src/version.js`.text();
+    if (!v.includes(`SKIN_ID = '${SKIN_ID}'`) || !v.includes(`APP_VERSION = '${version}'`)) {
+      throw new Error("patched zip: version.js does not carry the derived id and version");
     }
     const check = join(work, "check");
     await $`unzip -q ${out} -d ${check}`;

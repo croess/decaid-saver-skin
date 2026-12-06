@@ -1,6 +1,6 @@
 # Streamline + Saver
 
-A Decaid skin for Decent Espresso machines: the official [Streamline.js](https://github.com/decentespresso/streamline-js) skin, unchanged except for **one loader line**. That line loads the screensaver dashboard served by the Decaid plugin `saver.reaplugin`. The dashboard shows shot statistics while the machine sleeps.
+A Decaid skin for Decent Espresso machines: the official [Streamline.js](https://github.com/decentespresso/streamline-js) skin, unchanged except for **one loader line** (plus its own id and version in the manifest and in `src/version.js`, so the skin's update prompt follows this skin, not the original). That line loads the screensaver dashboard served by the Decaid plugin `saver.reaplugin`. The dashboard shows shot statistics while the machine sleeps.
 
 ## What is changed
 
@@ -49,4 +49,4 @@ Settings that the skin mirrors to Decaid carry over, for example theme, zoom, sc
 
 ## License
 
-GPL-3.0-or-later. Streamline.js is Copyright (C) 2025-2026 Decent Espresso; see [LICENSE](LICENSE). This repository only adds the loader line, the manifest change and the build scripts.
+GPL-3.0-or-later. Streamline.js is Copyright (C) 2025-2026 Decent Espresso; see [LICENSE](LICENSE). This repository only adds the loader line, the id/version change and the build scripts.
