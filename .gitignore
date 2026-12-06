@@ -1,0 +1,4 @@
+dist/
+up/
+*.zip
+node_modules/

@@ -1,0 +1,76 @@
+name: release
+
+# Every 6 hours: is there a new Streamline.js release? If our repo already has the matching
+# derived release, stop within seconds. Otherwise patch the upstream release zip and publish.
+# Any failed check stops the job before `gh release create`, so the only failure mode is
+# "no new release": a broken skin is never published.
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  UPSTREAM: decentespresso/streamline-js
+  SUFFIX: saver.1
+  ASSET: streamline-saver.zip
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Find the upstream release
+        id: up
+        run: |
+          set -euo pipefail
+          tag=$(gh release view -R "$UPSTREAM" --json tagName,isPrerelease --jq 'select(.isPrerelease|not) | .tagName')
+          [ -n "$tag" ] || { echo "no upstream release"; exit 1; }
+          ours="${tag}-${SUFFIX}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "ours=$ours" >> "$GITHUB_OUTPUT"
+          if gh release view "$ours" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "$ours already released, nothing to do"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.up.outputs.skip == 'false'
+        uses: actions/checkout@v4
+
+      - if: steps.up.outputs.skip == 'false'
+        uses: oven-sh/setup-bun@v2
+
+      - name: Test the patch rules
+        if: steps.up.outputs.skip == 'false'
+        run: bun test scripts/
+
+      - name: Download the upstream release zip
+        if: steps.up.outputs.skip == 'false'
+        run: |
+          set -euo pipefail
+          mkdir -p up dist
+          gh release download "${{ steps.up.outputs.tag }}" -R "$UPSTREAM" --pattern '*.zip' --dir up
+          [ "$(ls up/*.zip | wc -l)" -eq 1 ] || { echo "expected exactly one zip asset upstream"; ls up; exit 1; }
+
+      - name: Patch and verify
+        if: steps.up.outputs.skip == 'false'
+        run: bun scripts/patch.ts up/*.zip "dist/$ASSET" "$SUFFIX"
+
+      - name: Publish
+        if: steps.up.outputs.skip == 'false'
+        run: |
+          set -euo pipefail
+          tag="${{ steps.up.outputs.tag }}"
+          gh release create "${{ steps.up.outputs.ours }}" "dist/$ASSET" \
+            --title "Streamline + Saver ${tag#v}" \
+            --notes "Streamline.js ${tag} by Decent Espresso, unchanged except for one loader line in index.html and the skin manifest (own id \`streamline-saver\`). Upstream: https://github.com/${UPSTREAM}/releases/tag/${tag}"
